@@ -8,4 +8,6 @@ interface StaffRepository : JpaRepository<Staff, Long> {
 
 interface PassRequestRepository : JpaRepository<PassRequest, Long> {
     fun findAllByHost_IdOrderByValidFromAscIdAsc(id: Long): List<PassRequest>
+
+    fun findAllByHost_IdAndStatusOrderByValidFromAscIdAsc(id: Long, status: RequestStatus): List<PassRequest>
 }
