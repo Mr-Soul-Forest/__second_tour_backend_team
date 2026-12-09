@@ -14,4 +14,16 @@ class RequestListDto(
     val status: RequestStatus,
 )
 
-class RequestDetailsDto
+class RequestDetailsDto (
+    val id: Long,
+    val fullName: String,
+    val phone: String,
+    val organization: String?,
+    val purpose: String,
+    val validFrom: LocalDateTime,
+    val validTo: LocalDateTime,
+    val status: RequestStatus,
+    val comment: String?,
+    val createdAt: LocalDateTime,
+    val updatedAt: LocalDateTime
+)

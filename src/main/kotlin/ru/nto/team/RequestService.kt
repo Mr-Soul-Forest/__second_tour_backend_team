@@ -36,7 +36,25 @@ class RequestService(
         }
     }
 
-    fun details(code: String, id: Long): RequestDetailsDto = throw ApiException(501, "Task not implemented")
+    fun details(code: String, id: Long): RequestDetailsDto {
+        val staffId = requireNotNull(staffService.getStaff(code).id)
+
+        val it = (requestRepository.findByIdAndHost_Id(id, staffId) ?: throw ApiException(404, "Request not found"))
+        return RequestDetailsDto(
+            id = requireNotNull(it.id),
+            fullName = it.fullName,
+            phone = it.phone,
+            organization = it.organization,
+            purpose = it.purpose,
+            validFrom = it.validFrom,
+            validTo = it.validTo,
+            status = it.status,
+            comment = it.comment,
+            createdAt = it.createdAt,
+            updatedAt = it.updatedAt
+        )
+    }
+
     fun create(code: String, body: CreateRequestBody): RequestDetailsDto =
         throw ApiException(501, "Task not implemented")
 
