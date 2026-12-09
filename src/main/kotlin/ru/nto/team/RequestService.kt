@@ -1,11 +1,18 @@
 package ru.nto.team
 
+import jakarta.transaction.Transactional
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+import java.time.temporal.ChronoUnit
 
 @Service
 class RequestService(
     private val requestRepository: PassRequestRepository,
     private val staffService: StaffService,
+    private val clock: Clock
 ) {
     fun list(code: String, status: String?): List<RequestListDto> {
         val staffId = requireNotNull(staffService.getStaff(code).id)
@@ -55,8 +62,118 @@ class RequestService(
         )
     }
 
-    fun create(code: String, body: CreateRequestBody): RequestDetailsDto =
-        throw ApiException(501, "Task not implemented")
+    @Transactional
+    fun create(code: String, body: CreateRequestBody): RequestDetailsDto {
+        val staff = staffService.getStaff(code)
+        val staffId = requireNotNull(staff.id)
+
+        val errors = linkedMapOf<String, String>()
+
+        var name = body.fullName?.trim()
+        if (name.isNullOrEmpty()) {
+            errors["fullName"] = "отсутствует ФИО"
+        } else if (name.length !in 5..150) {
+            errors["fullName"] = "неправильный формат ФИО"
+        }
+
+        val phone = body.phone?.trim()
+        if (phone.isNullOrEmpty()) {
+            errors["phone"] = "отсутствует телефон"
+        } else if (!Regex("""\+7[0-9]{10}""").matches(phone)) {
+            errors["phone"] = "неправильный формат телефона"
+        }
+
+        val organization = body.organization?.trim()?.takeIf { it.isNotEmpty()}
+        if (!organization.isNullOrEmpty() && organization.length > 150) {
+            errors["organization"] = "неправильный формат организации"
+        }
+
+        var purpose = body.purpose?.trim()
+        if (purpose.isNullOrEmpty()) {
+            errors["purpose"] = "отсутствует цель"
+        } else if (purpose.length !in 5..200) {
+            errors["purpose"] = "неправильный формат цели"
+        }
+
+        val validFrom = body.validFrom?.trim()
+        var validFromDate = runCatching {
+            LocalDateTime.parse(
+                validFrom!!, DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss").withResolverStyle(
+                    ResolverStyle.STRICT
+                )
+            )
+        }.getOrNull()
+        if (validFrom.isNullOrEmpty()) {
+            errors["validFrom"] = "отсутствует дата начала доступа"
+        } else if (validFromDate == null || validFromDate.isBefore(LocalDateTime.now(clock))) {
+            errors["validFrom"] = "неправильный формат даты"
+        }
+
+        val validTo = body.validTo?.trim()
+        var validToDate = runCatching {
+            LocalDateTime.parse(
+                validTo!!, DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss").withResolverStyle(
+                    ResolverStyle.STRICT
+                )
+            )
+        }.getOrNull()
+        if (validTo.isNullOrEmpty()) {
+            errors["validTo"] = "отсутствует дата окончания доступа"
+        } else if (validToDate == null) {
+            errors["validTo"] = "неправильный формат даты"
+        } else if (
+            validFromDate != null && (!validToDate.isAfter(validFromDate) || validToDate.toLocalDate() != validFromDate.toLocalDate())
+        ) {
+            errors["validTo"] = "неправильный формат даты"
+        }
+
+        if (errors.isNotEmpty()) {
+            throw ApiExceptions(400, errors)
+        }
+
+        if (requestRepository.findAllByHost_IdAndPhoneAndStatusIn(staffId, phone!!, listOf(RequestStatus.PENDING,
+                RequestStatus.APPROVED)).any {
+                    validFromDate!!.isBefore(it.validTo) && validToDate!!.isAfter(it.validFrom)
+            }) {
+            throw ApiException(409, "Duplicate request")
+        }
+
+        name = requireNotNull(name)
+        purpose = requireNotNull(purpose)
+        validFromDate = requireNotNull(validFromDate)
+        validToDate = requireNotNull(validToDate)
+
+        val savedAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS)
+        val savesRq = requestRepository.save(
+            PassRequest(
+                host = staff,
+                fullName = name,
+                phone = phone,
+                organization = organization,
+                purpose = purpose,
+                validFrom = validFromDate,
+                validTo = validToDate,
+                status = RequestStatus.PENDING,
+                comment = null,
+                createdAt = savedAt,
+                updatedAt = savedAt,
+            )
+        )
+
+        return RequestDetailsDto(
+            id = requireNotNull(savesRq.id),
+            fullName = name,
+            phone = phone,
+            organization = organization,
+            purpose = purpose,
+            validFrom = validFromDate,
+            validTo = validToDate,
+            status = RequestStatus.PENDING,
+            comment = null,
+            createdAt = savedAt,
+            updatedAt = savedAt,
+        )
+    }
 
     fun cancel(code: String, id: Long): RequestDetailsDto = throw ApiException(501, "Task not implemented")
     fun decide(id: Long, body: DecisionBody): RequestDetailsDto = throw ApiException(501, "Task not implemented")
