@@ -12,7 +12,7 @@ import jakarta.persistence.Id
 class Staff(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    var id: Long? = 0,
+    var id: Long? = null,
 
     @Column(name = "code", nullable = false, unique = true, length = 4)
     var code: String = "",
