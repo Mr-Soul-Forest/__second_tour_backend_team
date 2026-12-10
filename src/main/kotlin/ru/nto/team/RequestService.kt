@@ -95,6 +95,8 @@ class RequestService(
             errors["purpose"] = "неправильный формат цели"
         }
 
+        val dateReg = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}""")
+
         val validFrom = body.validFrom?.trim()
         var validFromDate = runCatching {
             LocalDateTime.parse(
@@ -105,7 +107,7 @@ class RequestService(
         }.getOrNull()
         if (validFrom.isNullOrEmpty()) {
             errors["validFrom"] = "отсутствует дата начала доступа"
-        } else if (validFromDate == null || validFromDate.isBefore(LocalDateTime.now(clock))) {
+        } else if (!dateReg.matches(validFrom) || validFromDate == null || validFromDate.isBefore(LocalDateTime.now(clock))) {
             errors["validFrom"] = "неправильный формат даты"
         }
 
@@ -119,7 +121,7 @@ class RequestService(
         }.getOrNull()
         if (validTo.isNullOrEmpty()) {
             errors["validTo"] = "отсутствует дата окончания доступа"
-        } else if (validToDate == null) {
+        } else if (!dateReg.matches(validTo) || validToDate == null) {
             errors["validTo"] = "неправильный формат даты"
         } else if (
             validFromDate != null && (!validToDate.isAfter(validFromDate) || validToDate.toLocalDate() != validFromDate.toLocalDate())
@@ -175,6 +177,34 @@ class RequestService(
         )
     }
 
-    fun cancel(code: String, id: Long): RequestDetailsDto = throw ApiException(501, "Task not implemented")
+    @Transactional
+    fun cancel(code: String, id: Long): RequestDetailsDto {
+        val staff = staffService.getStaff(code)
+        val staffId = requireNotNull(staff.id)
+
+        val pass = requestRepository.findByIdAndHost_Id(id, staffId) ?: throw ApiException(404, "Request not found")
+        if (pass.status != RequestStatus.PENDING) {
+            throw ApiException(409, "Invalid status transition")
+        }
+
+        pass.status = RequestStatus.CANCELLED
+        pass.updatedAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS)
+        val it = requestRepository.save(pass)
+
+        return RequestDetailsDto(
+            id = requireNotNull(it.id),
+            fullName = it.fullName,
+            phone = it.phone,
+            organization = it.organization,
+            purpose = it.purpose,
+            validFrom = it.validFrom,
+            validTo = it.validTo,
+            status = it.status,
+            comment = it.comment,
+            createdAt = it.createdAt,
+            updatedAt = it.updatedAt,
+        )
+    }
+
     fun decide(id: Long, body: DecisionBody): RequestDetailsDto = throw ApiException(501, "Task not implemented")
 }
