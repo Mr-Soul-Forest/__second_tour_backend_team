@@ -206,5 +206,46 @@ class RequestService(
         )
     }
 
-    fun decide(id: Long, body: DecisionBody): RequestDetailsDto = throw ApiException(501, "Task not implemented")
+    @Transactional
+    fun decide(id: Long, body: DecisionBody): RequestDetailsDto {
+        val req = requestRepository.findById(id).orElse(null) ?: throw ApiException(404, "Request not found")
+        val status = body.status?.trim()
+        val comment = body.comment?.trim()
+
+        val errors = linkedMapOf<String, String>()
+
+        if (status == null || status != RequestStatus.APPROVED.name && status != RequestStatus.REJECTED.name) {
+            errors["status"] = "недопустимый статус"
+        }
+        if (status == RequestStatus.REJECTED.name && (comment == null || comment.length !in 1..500)) {
+            errors["comment"] = "неправильный формат комментария"
+        }
+
+        if (errors.isNotEmpty()) {
+            throw ApiExceptions(400, errors)
+        }
+
+        if (req.status != RequestStatus.PENDING) {
+            throw ApiException(409, "Invalid status transition")
+        }
+
+        req.status = if (status == RequestStatus.APPROVED.name) RequestStatus.APPROVED else RequestStatus.REJECTED
+        req.comment = if (req.status == RequestStatus.APPROVED) null else comment
+        req.updatedAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS)
+
+        val it = requestRepository.save(req)
+        return RequestDetailsDto(
+            id = requireNotNull(it.id),
+            fullName = it.fullName,
+            phone = it.phone,
+            organization = it.organization,
+            purpose = it.purpose,
+            validFrom = it.validFrom,
+            validTo = it.validTo,
+            status = it.status,
+            comment = it.comment,
+            createdAt = it.createdAt,
+            updatedAt = it.updatedAt,
+        )
+    }
 }
